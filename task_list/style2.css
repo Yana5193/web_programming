@@ -10,7 +10,7 @@ body {
     border-radius: 10px;
     margin: 20px 0px 0px 50px;
     padding: 20px;
-    height: 1000px; /*просто для проверки зафиксирована ли карточка задачи*/
+    height: 1000px; 
 }
 .header {
     display: flex;
