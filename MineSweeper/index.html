@@ -1,0 +1,268 @@
+﻿<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8" />
+    <title>MineSweeper</title>
+    <link href="style.css" type="text/css" rel="stylesheet" />
+</head>
+<body>
+    <div class="game_field"></div>
+    <div id="lose"></div>
+    <script>
+        const rows = 12;
+        const columns = 12;
+        const bombs = 20;
+        const safeSells = rows * columns - bombs;
+        const coordinates_around = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+
+        let openedCount = 0;   // открытые безопасные ячейки
+        let stepCount = 0;     // сделанные ходы (открытия ячеек)
+        let gameStarted = false;
+        let gameOver = false;
+        let cursor = { row: 0, col: 0 };
+
+        const main = document.getElementsByClassName('game_field')[0];
+        const loseBanner = document.getElementById('lose');
+        const cells = [];     
+
+        (function createField() {
+            for (let i = 0; i < rows; i++) {
+                const flex_row = document.createElement('div');
+                flex_row.classList.add('flex_row');
+                cells.push([]);
+                for (let j = 0; j < columns; j++) {
+                    const sell = document.createElement('div');
+                    sell.classList.add('field_sell');
+                    sell.dataset.row = i;
+                    sell.dataset.col = j;
+                    flex_row.appendChild(sell);
+                    cells[i].push(sell);
+                }
+                main.appendChild(flex_row);
+            }
+            moveCursor(0, 0);
+        }());
+        function createMineStartEvent(row, col) {
+            return new CustomEvent('mine.start', {
+                detail: {
+                    message: 'Игра началась',
+                    timestamp: new Date(),
+                    coordinates: { row, col },
+                    fieldSize: { rows, columns },
+                    bombsCount: bombs
+                }
+            });
+        }
+
+        function createMineStepEvent(row, col) {
+            return new CustomEvent('mine.step', {
+                detail: {
+                    message: 'Игрок сделал ход',
+                    timestamp: new Date(),
+                    coordinates: { row, col },
+                    stepNumber: stepCount + 1
+                }
+            });
+        }
+        function createMineFlagEvent(row, col) {
+            return new CustomEvent('mine.flag', {
+                detail: {
+                    message: 'Игрок изменил флажок',
+                    timestamp: new Date(),
+                    coordinates: { row, col }
+                }
+            });
+        }
+
+        function createMineEndEvent(result, reason = '') {
+            return new CustomEvent('mine.end', {
+                detail: {
+                    message: 'Игра завершилась',
+                    timestamp: new Date(),
+                    result: result,
+                    reason: reason,
+                    steps: stepCount,
+                    correctFlags: document.querySelectorAll('.suspicion.bomb').length
+                }
+            });
+        }
+        document.addEventListener('mine.start', function (e) {
+            console.log('Событие mine.start:', e.detail);
+            gameStarted = true;
+            const { row, col } = e.detail.coordinates;
+            addBombs(cells[row][col]);
+        });
+
+        document.addEventListener('mine.step', function (e) {
+            console.log('Событие mine.step:', e.detail);
+            const { row, col } = e.detail.coordinates;
+            const sell = cells[row][col];
+            stepCount += 1;
+
+            if (sell.classList.contains('bomb')) {
+                sell.classList.add('bomb__open');
+                sell.textContent = '💣';
+                document.dispatchEvent(createMineEndEvent('lose', 'Нажата бомба'));
+                return;
+            }
+
+            openCell(row, col);
+
+            if (openedCount === safeSells) {
+                document.dispatchEvent(createMineEndEvent('win', 'Открыты все безопасные клетки'));
+            }
+        });
+
+        document.addEventListener('mine.flag', function (e) {
+            console.log('Событие mine.flag:', e.detail);
+            const { row, col } = e.detail.coordinates;
+            const sell = cells[row][col];
+            if (sell.classList.contains('suspicion')) {
+                sell.classList.remove('suspicion');
+                sell.textContent = '';
+            } else {
+                sell.classList.add('suspicion');
+                sell.textContent = '🚩';
+            }
+        });
+
+        document.addEventListener('mine.end', function (e) {
+            console.log('Событие mine.end:', e.detail);
+            gameOver = true;
+            if (e.detail.result === 'lose') {
+                loseBanner.textContent = 'Вы проиграли!';
+                loseBanner.style.color = 'darkred';
+                revealAllBombs();
+            } else if (e.detail.result === 'win') {
+                loseBanner.textContent = 'Вы выиграли!';
+                loseBanner.style.color = 'green';
+            }
+            loseBanner.style.visibility = 'visible';
+        });
+        function addBombs(safeSell) {
+            let bombsCount = 0;
+            while (bombsCount < bombs) {
+                const row = Math.floor(Math.random() * rows);
+                const col = Math.floor(Math.random() * columns);
+                const sell = cells[row][col];
+                if (sell === safeSell || sell.classList.contains('bomb')) {
+                    continue;
+                }
+                sell.classList.add('bomb');
+                bombsCount += 1;
+            }
+        }
+
+        function revealAllBombs() {
+            document.querySelectorAll('.field_sell.bomb').forEach((bombCell) => {
+                bombCell.classList.add('bomb__open');
+                bombCell.textContent = '💣';
+            });
+        }
+
+        function addNumbers(row, col) {
+            let bombNum = 0;
+            for (const [dr, dc] of coordinates_around) {
+                const nearRow = row + dr;
+                const nearCol = col + dc;
+                if (nearRow >= 0 && nearRow < rows && nearCol >= 0 && nearCol < columns) {
+                    if (cells[nearRow][nearCol].classList.contains('bomb')) {
+                        bombNum++;
+                    }
+                }
+            }
+            return bombNum;
+        }
+        function openCell(startRow, startCol) {
+            const stack = [[startRow, startCol]];
+            while (stack.length > 0) {
+                const [row, col] = stack.pop();
+                const sell = cells[row][col];
+                if (sell.classList.contains('open_sell') || sell.classList.contains('suspicion')) {
+                    continue;
+                }
+                const num = addNumbers(row, col);
+                sell.textContent = num === 0 ? '' : num;
+                sell.classList.add('open_sell');
+                openedCount += 1;
+                if (num === 0) {
+                    for (const [dr, dc] of coordinates_around) {
+                        const nearRow = row + dr;
+                        const nearCol = col + dc;
+                        if (nearRow >= 0 && nearRow < rows && nearCol >= 0 && nearCol < columns) {
+                            stack.push([nearRow, nearCol]);
+                        }
+                    }
+                }
+            }
+        }
+        function openAction(row, col) {
+            if (gameOver) return;
+            const sell = cells[row][col];
+            if (sell.classList.contains('open_sell') || sell.classList.contains('suspicion')) {
+                return;
+            }
+            if (!gameStarted) {
+                document.dispatchEvent(createMineStartEvent(row, col));
+            }
+            document.dispatchEvent(createMineStepEvent(row, col));
+        }
+
+        function flagAction(row, col) {
+            if (gameOver) return;
+            if (cells[row][col].classList.contains('open_sell')) return;
+            document.dispatchEvent(createMineFlagEvent(row, col));
+        }
+
+        function moveCursor(row, col) {
+            cells[cursor.row][cursor.col].classList.remove('cursor');
+            cursor = { row, col };
+            cells[row][col].classList.add('cursor');
+        }
+
+        document.addEventListener('keydown', function (e) {
+            let dr = 0;
+            let dc = 0;
+            switch (e.key) {
+                case 'ArrowUp': dr = -1; break;
+                case 'ArrowDown': dr = 1; break;
+                case 'ArrowLeft': dc = -1; break;
+                case 'ArrowRight': dc = 1; break;
+                case ' ':
+                case 'Spacebar':
+                case 'Enter':
+                    e.preventDefault();
+                    if (e.repeat) return;
+                    if (e.ctrlKey) {
+                        flagAction(cursor.row, cursor.col);
+                    } else {
+                        openAction(cursor.row, cursor.col);
+                    }
+                    return;
+                default:
+                    return;
+            }
+            e.preventDefault();
+            const row = Math.min(rows - 1, Math.max(0, cursor.row + dr));
+            const col = Math.min(columns - 1, Math.max(0, cursor.col + dc));
+            moveCursor(row, col);
+        });
+
+        main.addEventListener('contextmenu', function (e) {
+            e.preventDefault();
+        });
+
+        main.addEventListener('mousedown', function (e) {
+            if (!e.target.classList.contains('field_sell')) return;
+            const row = parseInt(e.target.dataset.row);
+            const col = parseInt(e.target.dataset.col);
+            moveCursor(row, col);
+            if (e.button === 0) {
+                openAction(row, col);
+            } else if (e.button === 2) {
+                flagAction(row, col);
+            }
+        });
+    </script>
+</body>
+</html>
